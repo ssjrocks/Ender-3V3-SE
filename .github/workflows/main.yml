@@ -3,7 +3,11 @@ name: Build and Release Firmware
 on:
   push:
     tags:
-      - "v*"  # Runs on new version tags (e.g., v1.0, v2.1)
+      - "v*"  # Runs on new version tags (e.g., v1.2)
+  workflow_dispatch:  # Build by hand from the Actions tab (the firmware is kept as a workflow artifact)
+
+permissions:
+  contents: write  # Needed to attach the firmware to the release
 
 jobs:
   build:
@@ -12,18 +16,38 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ hashFiles('platformio.ini', 'ini/*.ini') }}
+
+      - name: Install PlatformIO
         run: |
-          python3 -m pip install --upgrade pip
+          python -m pip install --upgrade pip
           pip install platformio
 
       - name: Build firmware
-        run: |
-          platformio run
+        run: platformio run -e STM32F103RET6_creality
+
+      - name: Name the firmware after the version
+        run: cp .pio/build/STM32F103RET6_creality/firmware.bin "Ender-3V3-SE-${GITHUB_REF_NAME}.bin"
+
+      - name: Keep the firmware as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ github.ref_name }}
+          path: Ender-3V3-SE-${{ github.ref_name }}.bin
 
       - name: Upload firmware to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: .pio/build/STM32F401/firmware.bin
+          files: Ender-3V3-SE-${{ github.ref_name }}.bin
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

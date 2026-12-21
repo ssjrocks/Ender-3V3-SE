@@ -167,3 +167,6 @@ __pycache__
 # Simulation / Native
 eeprom.dat
 imgui.ini
+
+# PlatformIO link map, rewritten by every build
+output.map
