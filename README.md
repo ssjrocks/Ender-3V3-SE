@@ -1,3 +1,83 @@
+# Ender-3 V3 SE community firmware
+
+Creality's Marlin firmware for the **Ender-3 V3 SE**, with features collected from the community forks listed under [Credits](#credits). Download the `.bin` from the [Releases page](https://github.com/ssjrocks/Ender-3V3-SE/releases); see [Installing](#installing).
+
+## What's new in 1.2
+
+> **1.2 is a version-number reset and a small code clean-up, not a feature release.**
+> Earlier builds showed "V1.0.9" on the printer while their releases were called 1.0.8 and 1.10. From 1.2 on, the printer (Info screen and `M115`), the Git tag and the release all use the same number. The features are the same as in 1.10.1; the fixes are listed below.
+
+Fixes and clean-up since 1.10.1:
+
+- **Remaining print time:** it was recalculated and redrawn on every pass of the firmware's main loop, which kept the screen's serial line busy, and once a print ran past the slicer's estimate the time wrapped round and showed nonsense (">100H"). It now updates every 20 seconds, counts down from the slicer's estimate, and switches to an estimate from how far through the file the print is when the slicer's time runs out or the file has none.
+- **Slicer info reader rewritten** (estimated time, filament used and layer height, shown when you pick a file): it counted every character of a G-code line as a line of its own, missed values written with a space (`; TIME: 1234`), could write past the end of its buffers on long values, and left the file open. Tested on a PC with Cura-style headers, Windows line endings, long thumbnail lines, files without the info and very long values.
+- **Bed-level grid, compact view:** offsets of 2.56 mm or more were shown as wrong numbers. Offsets of 10 mm or more now show as `9.9`.
+- **Input Shaping menu:** frequencies can be set from 20 to 200 Hz in 0.1 Hz steps. The screen used to show only two digits before the decimal point (no 100 Hz or more), and the shaping buffer was sized for 40 Hz and up, so lower measured values such as 32.7 Hz could lose effect at the highest step rates; it is now sized for 20 Hz (about 5 KB more RAM). `M593 F0` turns shaping off for an axis.
+- **Linear Advance:** updated to [queeup's latest backport](https://github.com/queeup-forks/Ender-3V3-SE/commit/513ef7a6883c0ee319bd7bdd44e4a5a7cc883910) from mainline Marlin (October 2024, includes the TMC2208 fix); this repository had an older copy. One Creality-specific line that keeps the extruder position count right is kept.
+- **Removed:** pin debugging (`M43`, a developer tool that was left on) and the unused QR-code drawing code. The firmware is 5.4 KB smaller.
+- **Build:** the GitHub Actions workflow now builds the right board and attaches the firmware to tagged releases. Creality's `Makefile` is restored (an upload had replaced it and it was then deleted), and `output.map` (a build by-product) is no longer tracked.
+
+## Features
+
+Compared with Creality's stock firmware:
+
+| Feature | What it does | From |
+|---|---|---|
+| **7×7 bed leveling grid** | Probes 49 points instead of 16. | [aschmitt1909](https://github.com/aschmitt1909/Ender-3V3-SE) (first 7×7 build), ssjrocks |
+| **Compact grid view** | Draws the leveling values so that grids up to 10×10 fit on the screen. | [eduard-sukharev](https://github.com/ssjrocks/Ender-3V3-SE/pull/1) |
+| **Grid editor remembers the last point** | Editing leveling values starts where you left off instead of the first cell. | [eduard-sukharev](https://github.com/ssjrocks/Ender-3V3-SE/pull/5) |
+| **Input Shaping menu** | *Control → Motion → Input Shaping*: X/Y frequency and damping on the screen. Input shaping itself is on in Creality's firmware (42 Hz / 40 Hz); save your values with *Control → Store Settings*. | [eduard-sukharev](https://github.com/ssjrocks/Ender-3V3-SE/pull/2) |
+| **Slicer info and remaining time** | Shows estimated time, filament and layer height when you pick a file, and counts the print time down from the slicer's estimate. Works with the header Cura and Creality Print write (Eduard also tested PrusaSlicer); OrcaSlicer writes its estimate at the end of the file in another format and isn't supported. | [eduard-sukharev](https://github.com/ssjrocks/Ender-3V3-SE/pull/4) |
+| **Linear Advance** | Enabled with K = 0, which means off until you set it: calibrate K for your filament, then `M900 K<value>` and `M500` (or put `M900` in your slicer's start G-code). | enabled by [TomasekJ](https://github.com/TomasekJ/Ender-3V3-SE); improved version backported by [queeup](https://github.com/queeup-forks/Ender-3V3-SE) |
+| **OctoPrint and other hosts** | Host action commands and prompts, automatic position reports, park the head on pause, `M701`/`M702` filament load and unload. | [TomasekJ](https://github.com/TomasekJ/Ender-3V3-SE), [rtorchia](https://github.com/rtorchia/Ender-3V3-SE), ssjrocks |
+| **Filament runout sensor** | Enabled (pin reads HIGH when out of filament, internal pull-up). In OctoPrint's runout prompt, *Resume* re-arms the sensor; Creality's code switched the sensor off after the first runout. *Purge More* is still there. | [rtorchia](https://github.com/rtorchia/Ender-3V3-SE); Resume fix: ssjrocks, thanks to Muhammad Salim Ramadhan for the report |
+| **Higher temperature limits** | Hotend up to 300 °C (stock 260 °C), bed up to 110 °C (stock 100 °C). Only go above 260 °C with a hotend rated for it, such as the ceramic heater upgrade. | [TomasekJ](https://github.com/TomasekJ/Ender-3V3-SE) |
+| **Motion** | Z max speed 20 mm/s (stock 5), Z homing 10 mm/s (stock 4), faster probing moves (XY 200 mm/s, Z 16 mm/s), higher edit limits on the screen, extruder jerk 10 (used by Linear Advance), S-curve acceleration off (this Marlin version doesn't allow it together with Linear Advance). | [TomasekJ](https://github.com/TomasekJ/Ender-3V3-SE), [rtorchia](https://github.com/rtorchia/Ender-3V3-SE), ssjrocks |
+
+## Screenshots
+
+**The 7×7 grid on my printer** (November 2024, an early build before the compact view: the values overflow their cells).
+
+<img src="docs/images/my-ender-7x7-grid-2024.jpg" width="640" alt="Ender-3 V3 SE probing a 7x7 grid"> <img src="docs/images/my-ender-7x7-grid-2024-screen.jpg" width="200" alt="Close-up of the screen while probing">
+
+**Compact grid view** (screenshots by eduard-sukharev from [#1](https://github.com/ssjrocks/Ender-3V3-SE/pull/1)):
+
+| 6×6, original layout | 6×6, compact | 7×7, compact (this firmware) | 10×10, compact |
+|---|---|---|---|
+| <img src="docs/images/eduard-grid-6x6-original.jpg" width="180"> | <img src="docs/images/eduard-grid-6x6-compact.jpg" width="180"> | <img src="docs/images/eduard-grid-7x7-compact.jpg" width="180"> | <img src="docs/images/eduard-grid-10x10-compact.jpg" width="180"> |
+
+**Input Shaping menu** (eduard-sukharev, [#2](https://github.com/ssjrocks/Ender-3V3-SE/pull/2); taken before 1.2, which shows frequencies with one decimal, e.g. `32.7`):
+
+<img src="docs/images/eduard-motion-menu.jpg" width="240" alt="Motion menu with Input Shaping"> <img src="docs/images/eduard-input-shaping-menu.jpg" width="240" alt="Input Shaping menu">
+
+**Slicer info and remaining time** (eduard-sukharev, [#4](https://github.com/ssjrocks/Ender-3V3-SE/pull/4)):
+
+<img src="docs/images/eduard-file-info.jpg" width="240" alt="File info: estimated time, filament used, layer height"> <img src="docs/images/eduard-print-remaining-time.jpg" width="240" alt="Print screen with remaining time">
+
+## Installing
+
+These steps come from [aschmitt1909's notes](https://github.com/aschmitt1909/Ender-3V3-SE) for this printer:
+
+1. Copy the `.bin` to the SD card and give it a new, unique name, e.g. `fw-1-2-k7q.bin`.
+2. Put the card in the printer and switch it on. The update takes about 10 seconds.
+3. Run a new auto-level.
+
+## Building
+
+Install [PlatformIO](https://platformio.org/install/cli), then from the repository folder:
+
+```bash
+pio run -e STM32F103RET6_creality
+```
+
+The firmware is written to `.pio/build/STM32F103RET6_creality/firmware.bin`. Pushing a tag that starts with `v` builds it on GitHub and attaches it to that tag's release.
+
+## Credits
+
+In no particular order: [Creality](https://github.com/CrealityOfficial/Ender-3V3-SE) (the base firmware), the [Marlin](https://github.com/MarlinFirmware/Marlin) team, [TomasekJ](https://github.com/TomasekJ/Ender-3V3-SE), [rtorchia](https://github.com/rtorchia/Ender-3V3-SE), [queeup](https://github.com/queeup-forks/Ender-3V3-SE), [aschmitt1909](https://github.com/aschmitt1909/Ender-3V3-SE), [eduard-sukharev](https://github.com/eduard-sukharev/Ender-3V3-SE), [deadalusai](https://github.com/deadalusai/Ender-3V3-SE) (whose notes these started from) and Muhammad Salim Ramadhan.
+
+---
+
 # Marlin 3D Printer Firmware
 
 ![GitHub](https://img.shields.io/github/license/marlinfirmware/marlin.svg)
