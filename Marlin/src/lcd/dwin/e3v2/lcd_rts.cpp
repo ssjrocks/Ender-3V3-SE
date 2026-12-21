@@ -197,112 +197,117 @@ void gcodePicDispalyOnOff(unsigned int jpgAddr, bool onoff)
   }
 }
 
+// Slicer estimates from the header comments of a G-code file, as Cura and Creality Print write them:
+//   ;TIME:6666
+//   ;Filament used: 1.23456m
+//   ;Layer height: 0.2
 model_information_t model_information;
-static const char * gcode_information_name[] =
+static char model_information_file[FILENAME_LENGTH]; // Short (8.3) name of the file model_information was read from
+
+static const char * const gcode_information_name[] = { "TIME", "Filament used", "Layer height" };
+#define GCODE_INFORMATION_COUNT COUNT(gcode_information_name)
+
+// Copy up to len characters of src into a field of the given size, always terminated
+static void copy_information_field(char * const field, const size_t size, const char * const src, size_t len)
 {
-  "TIME","Filament used","Layer height"
-};uint8_t read_gcode_model_information(const char* fileName)
+  NOMORE(len, size - 1);
+  memcpy(field, src, len);
+  field[len] = '\0';
+}
+
+// Read one line into buf (at most size - 1 characters; the rest of a longer line is skipped).
+// Returns false at the end of the file or after _MAX_BYTES_TO_PARSE bytes.
+static bool read_metadata_line(char * const buf, const size_t size, uint16_t &bytes_read)
 {
-  char string_buf[_GCODE_METADATA_STRING_LENGTH_MAX + 1];
-  char *char_pos;
-  char byte;
-  unsigned char buf_state = 0;
-  uint8_t line_idx=0;
+  size_t len = 0;
+  for (;;)
+  {
+    if (bytes_read >= _MAX_BYTES_TO_PARSE) return false;
+    const int16_t c = card.get();
+    if (c < 0) { buf[len] = '\0'; return len > 0; } // End of file
+    bytes_read++;
+    if (c == '\n') break;
+    if (c != '\r' && len < size - 1) buf[len++] = char(c);
+  }
+  buf[len] = '\0';
+  return true;
+}
+
+uint8_t read_gcode_model_information(const char* fileName)
+{
+  memset(&model_information, 0, sizeof(model_information));
+  model_information_file[0] = '\0';
 
   card.openFileRead(fileName);
+  if (!card.isFileOpen()) return METADATA_PARSE_ERROR;
 
-  while((line_idx++) < _MAX_LINES_TO_PARSE)
+  char line[_GCODE_METADATA_STRING_LENGTH_MAX + 1];
+  uint16_t bytes_read = 0;
+  uint8_t found = 0; // One bit per keyword
+
+  for (uint8_t line_idx = 0; line_idx < _MAX_LINES_TO_PARSE && found != _BV(GCODE_INFORMATION_COUNT) - 1; line_idx++)
   {
-    for (int i = 0; i < _GCODE_METADATA_STRING_LENGTH_MAX; i++)
-    {
-      byte = card.get();
-
-      if (i == 0 && byte != ';') break; // skip non-comment strings
-
-      if (byte == '\r' || byte == '\n')
-      {
-        string_buf[i] = '\0';
-        break;
-      }
-
-      // If you can't find ';' beyond max line length, it means the file is wrong.
-      if (i + 1 == _GCODE_METADATA_STRING_LENGTH_MAX)
-      {
-        memset(model_information.pre_time, 0, sizeof(model_information.pre_time));
-        memset(model_information.filament, 0, sizeof(model_information.filament));
-        memset(model_information.height, 0, sizeof(model_information.height));
-
-        return METADATA_PARSE_ERROR;
-      }
-
-      string_buf[i] = byte;
-    }
-    byte = 0;
+    if (!read_metadata_line(line, sizeof(line), bytes_read)) break;
+    if (line[0] != ';') continue; // Not a comment
 
     #if ENABLED(USER_LOGIC_DEUBG)
-      SERIAL_ECHOLNPAIR("Input string: ", string_buf);
+      SERIAL_ECHOLNPAIR("Input string: ", line);
     #endif
 
-    char* char_pos = string_buf;
     // Skip leading semicolons and spaces
-    while (*char_pos == ';' || *char_pos == ' ') {
-        char_pos++;
-    }
+    const char *key = line;
+    while (*key == ';' || *key == ' ') key++;
 
-    // Check for each keyword
-    for(int k = 0; k < (signed)(sizeof(gcode_information_name) / sizeof(gcode_information_name[0])); k++)
+    for (uint8_t k = 0; k < GCODE_INFORMATION_COUNT; k++)
     {
-      // Check if the string starts with the keyword
-      // Corresponding data has been found
-      if (strncmp(char_pos, gcode_information_name[k], strlen(gcode_information_name[k])) == 0) {
-        // Move the pointer after the keyword
-        const char* value_buf = string_buf + strlen(gcode_information_name[k]) + 1;
+      const size_t key_len = strlen(gcode_information_name[k]);
+      if (strncmp(key, gcode_information_name[k], key_len) != 0) continue;
 
-        // Skip optional symbols
-        while (*value_buf == ':' || *value_buf == ' ' || *value_buf == '=') {
-            value_buf++;
-        }
-        #if ENABLED(USER_LOGIC_DEUBG)
-          SERIAL_ECHOLNPAIR("Parsed value_buf: ", value_buf);
-        #endif
+      // The value follows the keyword and optional ':', '=' or spaces
+      const char *value = key + key_len;
+      while (*value == ':' || *value == ' ' || *value == '=') value++;
+      size_t value_len = strlen(value);
+      while (value_len && value[value_len - 1] == ' ') value_len--;
+      if (!value_len) break;
 
-        buf_state++;
-        switch(k)
-        {
-          case 0: // "TIME"
-            memset(model_information.pre_time, 0, sizeof(model_information.pre_time));
-            strcpy(model_information.pre_time, value_buf);
-            break;
-          case 1: // "Filament used"
-            memset(model_information.filament, 0, sizeof(model_information.filament));           
-            if(strlen(value_buf)>6)
-            {
-              strncpy(model_information.filament, value_buf,5);
-              if('m'==value_buf[strlen(value_buf)-1])
-              strncat(model_information.filament, &value_buf[strlen(value_buf)-1],1);
-              else if('m'==value_buf[strlen(value_buf)-2])strncat(model_information.filament, &value_buf[strlen(value_buf)-2],1);
-            }
-            else {
-              strcpy(model_information.filament, value_buf);
-            }
-            break;
-          case 2: // "Layer height"
-            memset(model_information.height, 0, sizeof(model_information.height));
-            strcpy(model_information.height, value_buf);
-            strcat(model_information.height, "mm");
-            break;
-        }
-        memset(string_buf, 0, sizeof(string_buf));
+      #if ENABLED(USER_LOGIC_DEUBG)
+        SERIAL_ECHOLNPAIR("Parsed value: ", value);
+      #endif
+
+      switch (k)
+      {
+        case 0: // "TIME" in seconds
+          copy_information_field(model_information.pre_time, sizeof(model_information.pre_time), value, value_len);
+          break;
+        case 1: // "Filament used", e.g. "1.23456m": shorten long values to 5 characters, keeping the unit
+          if (value_len > 6)
+          {
+            copy_information_field(model_information.filament, sizeof(model_information.filament), value, 5);
+            if (value[value_len - 1] == 'm') strcat(model_information.filament, "m");
+          }
+          else
+            copy_information_field(model_information.filament, sizeof(model_information.filament), value, value_len);
+          break;
+        case 2: // "Layer height" in mm
+          copy_information_field(model_information.height, sizeof(model_information.height) - 2, value, value_len);
+          strcat(model_information.height, "mm");
+          break;
       }
-    }
-    if(buf_state == (sizeof(gcode_information_name) / sizeof(char*)))
-    {
-      // Exit the loop
-      return METADATA_PARSE_OK;
+      SBI(found, k);
+      break;
     }
   }
 
-  return METADATA_PARSE_ERROR;
+  card.closefile();
+  copy_information_field(model_information_file, sizeof(model_information_file), fileName, strlen(fileName));
+
+  return found == _BV(GCODE_INFORMATION_COUNT) - 1 ? METADATA_PARSE_OK : METADATA_PARSE_ERROR;
+}
+
+// True if model_information was read from this file (its short 8.3 name)
+bool gcode_model_information_is_for(const char * const fileName)
+{
+  return model_information_file[0] && strcmp(model_information_file, fileName) == 0;
 }
 
 /**

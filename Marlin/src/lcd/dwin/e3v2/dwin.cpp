@@ -71,7 +71,6 @@ lin 3D Printer Firmware
 #include "lcd_rts.h"
 #include "../../../module/AutoOffset.h"
 
-#include <QRCodeGenerator.h>
 
 #ifndef MACHINE_SIZE
   #define MACHINE_SIZE STRINGIFY(X_BED_SIZE) "x" STRINGIFY(Y_BED_SIZE) "x" STRINGIFY(Z_MAX_POS)
@@ -148,8 +147,6 @@ lin 3D Printer Firmware
   int8_t shift_amt; // = 0
   millis_t shift_ms; // = 0
   static uint8_t left_move_index=0;
-
-bool qrShown = false;
 
 /* Value Init */
 HMI_value_t HMI_ValueStruct;
@@ -559,7 +556,7 @@ static void Show_JPN_pause_title(void)
 void DWIN_Draw_Z_Offset_Float(uint8_t size, uint16_t color,uint16_t bcolor, uint8_t iNum, uint8_t fNum, uint16_t x, uint16_t y, long value) 
 {
   #if ENABLED(COMPACT_GRID_VALUES)
-    char valueStr[48] = "\0";
+    char valueStr[12] = "\0"; // room for any int, so the compiler can see sprintf never overflows
     if (value < 0)
     {
       DWIN_Draw_String(false, true, font6x12, bcolor == Color_Bg_Black ? Color_Blue : color, bcolor, x+5, y, F("-")); // draw minus sign above
@@ -567,10 +564,11 @@ void DWIN_Draw_Z_Offset_Float(uint8_t size, uint16_t color,uint16_t bcolor, uint
     } else {
       DWIN_Draw_String(false, true, font6x12, bcolor == Color_Bg_Black ? Color_Red : color, bcolor, x+5, y, F("+")); // draw plus sign above
     }
+    LIMIT(value, 0L, 999L); // cells fit 3 characters: show anything from 10 mm up as "9.9"
     if (value < 100) {
-      sprintf_P(valueStr, ".%02d", static_cast<int>(value & 0xFF));
+      sprintf_P(valueStr, PSTR(".%02d"), static_cast<int>(value));
     } else {
-      sprintf_P(valueStr, "%d.%d", static_cast<int>((value & 0xFF) / 100), static_cast<int>(((value & 0xFF) % 100) / 10));
+      sprintf_P(valueStr, PSTR("%d.%d"), static_cast<int>(value / 100), static_cast<int>((value % 100) / 10));
     }
     DWIN_Draw_String(false, true, size, color, bcolor, x, y+8, F(valueStr));
   #else // COMPACT_GRID_VALUES
@@ -1836,62 +1834,6 @@ void Draw_Tune_Menu()
     Draw_Menu_Line(TUNE_CASE_ZOFF, ICON_Zoffset);
     DWIN_Draw_Signed_Float(font8x16, Color_Bg_Black, 2, 2, VALUERANGE_X - 14, MBASE(TUNE_CASE_ZOFF), BABY_Z_VAR * 100);
   #endif
-}
-
-void draw_qrcode(const uint16_t topLeftX, const uint16_t topLeftY, const uint8_t moduleSize, const char *qrcode_data) {
-  // The structure to manage the QR code
-  QRCode qrcode;
-
-  // QR version 2 allows strings up to 47 chars, e.g. "https://bit.ly/qwertyuiop_asdfghjkl_zxcvbnm_123"
-  uint8_t QR_VERSION = 2;
-
-  // Allocate a chunk of memory to store the QR code
-  uint8_t qrcodeBytes[qrcode_getBufferSize(QR_VERSION)];
-
-  qrcode_initText(&qrcode, qrcodeBytes, QR_VERSION, ECC_LOW, qrcode_data);
-
-  DWIN_Draw_Rectangle(1, Color_White, topLeftX, topLeftY, topLeftX + qrcode.size * moduleSize, topLeftY + qrcode.size * moduleSize);
-
-  // top left position marker
-  DWIN_Draw_Rectangle(1, Color_Bg_Black, topLeftX, topLeftY, topLeftX + moduleSize * 7, topLeftY + moduleSize * 7);
-  DWIN_Draw_Rectangle(1, Color_White, topLeftX + moduleSize * 1, topLeftY + moduleSize * 1, topLeftX + moduleSize * 6, topLeftY + moduleSize * 6);
-  DWIN_Draw_Rectangle(1, Color_Bg_Black, topLeftX + moduleSize * 2, topLeftY + moduleSize * 2, topLeftX + moduleSize * 5, topLeftY + moduleSize * 5);
-  // top right position marker
-  DWIN_Draw_Rectangle(1, Color_Bg_Black, topLeftX + moduleSize * (qrcode.size - 7), topLeftY, topLeftX + moduleSize * qrcode.size, topLeftY + moduleSize * 7);
-  DWIN_Draw_Rectangle(1, Color_White, topLeftX + moduleSize * (qrcode.size - 6), topLeftY + moduleSize * 1, topLeftX + moduleSize * (qrcode.size - 1), topLeftY + moduleSize * 6);
-  DWIN_Draw_Rectangle(1, Color_Bg_Black, topLeftX + moduleSize * (qrcode.size - 5), topLeftY + moduleSize * 2, topLeftX + moduleSize * (qrcode.size - 2), topLeftY + moduleSize * 5);
-  // // bottom left position marker
-  DWIN_Draw_Rectangle(1, Color_Bg_Black, topLeftX, topLeftY + moduleSize * (qrcode.size - 7), topLeftX + moduleSize * 7, topLeftY + moduleSize * qrcode.size);
-  DWIN_Draw_Rectangle(1, Color_White, topLeftX + moduleSize * 1, topLeftY + moduleSize * (qrcode.size - 6), topLeftX + moduleSize * 6, topLeftY + moduleSize * (qrcode.size - 1));
-  DWIN_Draw_Rectangle(1, Color_Bg_Black, topLeftX + moduleSize * 2, topLeftY + moduleSize * (qrcode.size - 5), topLeftX + moduleSize * 5, topLeftY + moduleSize * (qrcode.size - 2));
-
-  for (uint8_t y = 0; y < qrcode.size; y++) {
-      for (uint8_t x = 0; x < qrcode.size; x++) {
-        // skip top left and bottom left position markers
-        if (x < 7 && (y < 7 || y > (qrcode.size - 7 - 1))) {
-          continue;
-        }
-        // skip top right position marker
-        if (x > (qrcode.size - 7 - 1) && y < 7) {
-          continue;
-        }
-        if (qrcode_getModule(&qrcode, x, y)) {
-          DWIN_Draw_Rectangle(
-            1,
-            Color_Bg_Black,
-            topLeftX + moduleSize * x, 
-            topLeftY + moduleSize * y,
-            topLeftX + moduleSize * (x + 1),
-            topLeftY + moduleSize * (y + 1)
-          );
-          delay(5);
-        }
-      }
-  }
-}
-
-void draw_qrcode(const uint16_t topLeftX, const uint16_t topLeftY, const uint8_t moduleSize, const __FlashStringHelper *qrcode_data) {
-  draw_qrcode(topLeftX, topLeftY, moduleSize, (const char *)qrcode_data);
 }
 
 void draw_max_en(const uint16_t line) {
@@ -3433,69 +3375,70 @@ void HMI_MaxAccelerationXYZE()
 #endif // HAS_CLASSIC_JERK
 
 #if ENABLED(HIGH_SPEED)
+  // Input Shaping values: frequency edited in 0.1 Hz steps (shown as 000.0), damping in 0.01 steps (00.00): both 5 characters wide
+  #define SHAPING_FREQ_SCALE 10
+  #define SHAPING_ZETA_SCALE 100
+  #define SHAPING_FREQ_MAX   200 // Hz, same limit as Marlin's own menu
+
+  static bool InputShaping_is_freq(const uint8_t line) {
+    return line == INPUT_SHAPING_CASE_XFREQ || line == INPUT_SHAPING_CASE_YFREQ;
+  }
+
+  static AxisEnum InputShaping_axis(const uint8_t line) {
+    return (line == INPUT_SHAPING_CASE_XFREQ || line == INPUT_SHAPING_CASE_XZETA) ? X_AXIS : Y_AXIS;
+  }
+
+  // Current value of a menu line, scaled for editing
+  static float InputShaping_scaled_value(const uint8_t line) {
+    const AxisEnum axis = InputShaping_axis(line);
+    return InputShaping_is_freq(line) ? stepper.get_shaping_frequency(axis) * SHAPING_FREQ_SCALE
+                                      : stepper.get_shaping_damping_ratio(axis) * SHAPING_ZETA_SCALE;
+  }
+
+  static void Draw_InputShaping_Value(const uint8_t line, const uint16_t bcolor, const float scaled) {
+    const long value = lroundf(scaled);
+    if (InputShaping_is_freq(line))
+      DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, bcolor, 3, 1, VALUERANGE_X, MBASE(line) + 3, value);
+    else
+      DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, bcolor, 2, 2, VALUERANGE_X, MBASE(line) + 3, value);
+  }
+
   void HMI_InputShaping_Values()
   {
     ENCODER_DiffState encoder_diffState = Encoder_ReceiveAnalyze();
     if (encoder_diffState == ENCODER_DIFF_NO) return;
 
+    uint8_t line;
     switch (checkkey) {
-      case InputShaping_XFreq:
-        if (Apply_Encoder(encoder_diffState, HMI_ValueStruct.InputShaping_scaled)) {
-          checkkey = InputShaping;
-          EncoderRate.enabled = false;
-          NOLESS(HMI_ValueStruct.InputShaping_scaled, 0.0f);
-          stepper.set_shaping_frequency(X_AXIS, HMI_ValueStruct.InputShaping_scaled / 100);
-
-          DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_XFREQ) + 3, _MAX(HMI_ValueStruct.InputShaping_scaled, 0.0));
-          return;
-        }
-
-        NOLESS(HMI_ValueStruct.InputShaping_scaled, 0.0f);
-        DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Select_Color, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_XFREQ) + 3, _MAX(HMI_ValueStruct.InputShaping_scaled, 0.0));
-        break;
-      case InputShaping_YFreq:
-        if (Apply_Encoder(encoder_diffState, HMI_ValueStruct.InputShaping_scaled)) {
-          checkkey = InputShaping;
-          EncoderRate.enabled = false;
-          NOLESS(HMI_ValueStruct.InputShaping_scaled, 0.0f);
-          stepper.set_shaping_frequency(Y_AXIS, HMI_ValueStruct.InputShaping_scaled / 100);
-
-          DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_YFREQ) + 3, _MAX(HMI_ValueStruct.InputShaping_scaled, 0.0));
-          return;
-        }
-
-        NOLESS(HMI_ValueStruct.InputShaping_scaled, 0.0f);
-        DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Select_Color, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_YFREQ) + 3, _MAX(HMI_ValueStruct.InputShaping_scaled, 0.0));
-        break;
-      case InputShaping_XZeta:
-        if (Apply_Encoder(encoder_diffState, HMI_ValueStruct.InputShaping_scaled)) {
-          checkkey = InputShaping;
-          EncoderRate.enabled = false;
-          LIMIT(HMI_ValueStruct.InputShaping_scaled, 0.0f, 100.0f);
-          stepper.set_shaping_damping_ratio(X_AXIS, HMI_ValueStruct.InputShaping_scaled / 100);
-
-          DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_XZETA) + 3, _MAX(HMI_ValueStruct.InputShaping_scaled, 0.0));
-          return;
-        }
-        LIMIT(HMI_ValueStruct.InputShaping_scaled, 0.0f, 100.0f);
-
-        DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Select_Color, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_XZETA) + 3, _MAX(HMI_ValueStruct.InputShaping_scaled, 0.0));
-        break;
-      case InputShaping_YZeta:
-        if (Apply_Encoder(encoder_diffState, HMI_ValueStruct.InputShaping_scaled)) {
-          checkkey = InputShaping;
-          EncoderRate.enabled = false;
-          LIMIT(HMI_ValueStruct.InputShaping_scaled, 0.0f, 100.0f);
-          stepper.set_shaping_damping_ratio(Y_AXIS, HMI_ValueStruct.InputShaping_scaled / 100);
-
-          DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_YZETA) + 3, _MAX(HMI_ValueStruct.InputShaping_scaled, 0.0));
-          return;
-        }
-        LIMIT(HMI_ValueStruct.InputShaping_scaled, 0.0f, 100.0f);
-
-        DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Select_Color, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_YZETA) + 3, _MAX(HMI_ValueStruct.InputShaping_scaled, 0.0));
-        break;       
+      case InputShaping_XFreq: line = INPUT_SHAPING_CASE_XFREQ; break;
+      case InputShaping_YFreq: line = INPUT_SHAPING_CASE_YFREQ; break;
+      case InputShaping_XZeta: line = INPUT_SHAPING_CASE_XZETA; break;
+      case InputShaping_YZeta: line = INPUT_SHAPING_CASE_YZETA; break;
+      default: return;
     }
+
+    float &value = HMI_ValueStruct.InputShaping_scaled;
+    const bool done = Apply_Encoder(encoder_diffState, value);
+
+    // Below SHAPING_MIN_FREQ the shaping queue is too short at high step rates and shaping loses effect.
+    // (M593 F0 turns shaping off for an axis.)
+    if (InputShaping_is_freq(line))
+      LIMIT(value, float(shaping_min_freq * SHAPING_FREQ_SCALE), float(SHAPING_FREQ_MAX * SHAPING_FREQ_SCALE));
+    else
+      LIMIT(value, 0.0f, float(SHAPING_ZETA_SCALE));
+
+    if (done) {
+      checkkey = InputShaping;
+      EncoderRate.enabled = false;
+      const AxisEnum axis = InputShaping_axis(line);
+      if (InputShaping_is_freq(line))
+        stepper.set_shaping_frequency(axis, value / SHAPING_FREQ_SCALE);
+      else
+        stepper.set_shaping_damping_ratio(axis, value / SHAPING_ZETA_SCALE);
+      Draw_InputShaping_Value(line, Color_Bg_Black, value);
+    }
+    else
+      Draw_InputShaping_Value(line, Select_Color, value);
 
     DWIN_UpdateLCD();
   }
@@ -6736,17 +6679,8 @@ void Draw_Steps_Menu()
     Draw_Menu_Line(INPUT_SHAPING_CASE_YFREQ, ICON_MaxAccY);
     Draw_Menu_Line(INPUT_SHAPING_CASE_XZETA, ICON_MaxSpeedX);
     Draw_Menu_Line(INPUT_SHAPING_CASE_YZETA, ICON_MaxSpeedY);
-  #if ENABLED(DWIN_CREALITY_480_LCD)
-    DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_XFREQ) + 3, stepper.get_shaping_frequency(X_AXIS) * 100);
-    DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_YFREQ) + 3, stepper.get_shaping_frequency(Y_AXIS) * 100);
-    DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_XZETA) + 3, stepper.get_shaping_damping_ratio(X_AXIS) * 100);
-    DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_YZETA) + 3, stepper.get_shaping_damping_ratio(Y_AXIS) * 100);
-  #elif ENABLED(DWIN_CREALITY_320_LCD)
-    DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_XFREQ) + 3, stepper.get_shaping_frequency(X_AXIS) * 100);
-    DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_YFREQ) + 3, stepper.get_shaping_frequency(Y_AXIS) * 100);
-    DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_XZETA) + 3, stepper.get_shaping_damping_ratio(X_AXIS) * 100);
-    DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Color_Bg_Black, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_YZETA) + 3, stepper.get_shaping_damping_ratio(Y_AXIS) * 100);
-  #endif
+    LOOP_S_LE_N(line, INPUT_SHAPING_CASE_XFREQ, INPUT_SHAPING_CASE_YZETA)
+      Draw_InputShaping_Value(line, Color_Bg_Black, InputShaping_scaled_value(line));
   }
 #endif // ENABLED(HIGH_SPEED)
 
@@ -7362,7 +7296,7 @@ void HMI_MaxAcceleration()
     // Avoid flicker by updating only the previous menu
     if (encoder_diffState == ENCODER_DIFF_CW)
     {
-      if (select_input_shaping.inc(1 + 3 + ENABLED(HAS_HOTEND)))
+      if (select_input_shaping.inc(1 + INPUT_SHAPING_CASE_YZETA))
         Move_Highlight(1, select_input_shaping.now);
     }
     else if (encoder_diffState == ENCODER_DIFF_CCW)
@@ -7379,30 +7313,16 @@ void HMI_MaxAcceleration()
         select_motion.now = MOTION_CASE_INPUT_SHAPING;
         Draw_Motion_Menu();
         break;
-      case INPUT_SHAPING_CASE_XFREQ:
-        checkkey = InputShaping_XFreq;
-        HMI_ValueStruct.InputShaping_scaled = stepper.get_shaping_frequency(X_AXIS) * 100;
-        DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Select_Color, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_XFREQ) + 3, HMI_ValueStruct.InputShaping_scaled);
+      case INPUT_SHAPING_CASE_XFREQ: checkkey = InputShaping_XFreq; break;
+      case INPUT_SHAPING_CASE_YFREQ: checkkey = InputShaping_YFreq; break;
+      case INPUT_SHAPING_CASE_XZETA: checkkey = InputShaping_XZeta; break;
+      case INPUT_SHAPING_CASE_YZETA: checkkey = InputShaping_YZeta; break;
+      }
+      if (select_input_shaping.now != 0)
+      {
+        HMI_ValueStruct.InputShaping_scaled = InputShaping_scaled_value(select_input_shaping.now);
+        Draw_InputShaping_Value(select_input_shaping.now, Select_Color, HMI_ValueStruct.InputShaping_scaled);
         EncoderRate.enabled = true;
-        break;
-      case INPUT_SHAPING_CASE_YFREQ:
-        checkkey = InputShaping_YFreq;
-        HMI_ValueStruct.InputShaping_scaled = stepper.get_shaping_frequency(Y_AXIS) * 100;
-        DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Select_Color, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_YFREQ) + 3, HMI_ValueStruct.InputShaping_scaled);
-        EncoderRate.enabled = true;
-        break;
-      case INPUT_SHAPING_CASE_XZETA:
-        checkkey = InputShaping_XZeta;
-        HMI_ValueStruct.InputShaping_scaled = stepper.get_shaping_damping_ratio(X_AXIS) * 100;
-        DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Select_Color, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_XZETA) + 3, HMI_ValueStruct.InputShaping_scaled);
-        EncoderRate.enabled = true;
-        break;
-      case INPUT_SHAPING_CASE_YZETA:
-        checkkey = InputShaping_YZeta;
-        HMI_ValueStruct.InputShaping_scaled = stepper.get_shaping_damping_ratio(Y_AXIS) * 100;
-        DWIN_Draw_FloatValue(true, true, 0, font8x16, Color_White, Select_Color, 2, 2, VALUERANGE_X, MBASE(INPUT_SHAPING_CASE_YZETA) + 3, HMI_ValueStruct.InputShaping_scaled);
-        EncoderRate.enabled = true;
-        break;
       }
     }
     DWIN_UpdateLCD();
@@ -7647,23 +7567,26 @@ void Remove_card_window_check(void)
   }
 }
 
+// Remaining print time in seconds.
+// While the slicer's estimate (";TIME:", read when the file was chosen on the screen) is still ahead of the time
+// spent printing, count down from it. Otherwise (no estimate, a different file, or the print running longer than
+// estimated) extrapolate from how far through the file the print is, as Creality's original firmware did.
 duration_t estimate_remaining_time(const duration_t elapsed)
 {
-  if (model_information.pre_time != NULL) {
-    return duration_t(atoi((char *)model_information.pre_time) - elapsed.value);
-  }
-  // remaining time is remaining file size (total file size minus current file position) times "speed" (file position per elapsed time).
-  // _fileFraction = (_card_percent * 0.01f);
-  // _elapsedTime = (elapsed.value - dwin_heat_time);
-  // _speed = (_fileFraction * (float)card.getFileSize()) / _elapsedTime;
-  // _remainSize = (float)card.getFileSize() * (1 - _fileFraction);
-  // _remain_time = _speed * _remainSize;
-  return duration_t((((_card_percent * 0.01f) * (float)card.getFileSize()) / ((elapsed.value + 1) - dwin_heat_time)) * ((float)card.getFileSize() * (100 - _card_percent)));
+  // Time spent printing, without the initial heat-up
+  const uint32_t printing = elapsed.value > dwin_heat_time ? elapsed.value - dwin_heat_time : 0;
+
+  const uint32_t slicer_total = gcode_model_information_is_for(card.filename)
+                                ? strtoul(model_information.pre_time, nullptr, 10) : 0;
+  if (slicer_total > printing) return duration_t(slicer_total - printing);
+
+  const uint32_t pos = card.getIndex(), size = card.getFileSize();
+  if (pos == 0 || pos >= size) return duration_t(0);
+  return duration_t(uint32_t(float(printing) * float(size - pos) / float(pos)));
 }
 
 void EachMomentUpdate()
 {
-  static float card_Index=0;
   static bool heat_dir=false,heat_dir_bed=false,high_dir=false;
   static uint8_t heat_index=BG_NOZZLE_MIN,bed_heat_index=BG_BED_MIN;
   static millis_t next_var_update_ms = 0, next_rts_update_ms = 0,next_heat_flash_ms=0,next_heat_bed_flash_ms=0,next_high_ms=0,next_move_file_name_ms=0;
@@ -7970,12 +7893,15 @@ void EachMomentUpdate()
       Draw_Print_ProgressElapsed();
     }
 
-    // Estimate remaining time every 20 seconds
+    // Estimate remaining time every 20 seconds, not during heat-up.
+    // (Redrawing it on every loop would keep the screen's serial link busy all the time.)
     static millis_t next_remain_time_update = 0;
-    _remain_time = estimate_remaining_time(elapsed).value;
-
-    next_remain_time_update += DWIN_REMAIN_TIME_UPDATE_INTERVAL;
-    Draw_Print_ProgressRemain();
+    if (ELAPSED(ms, next_remain_time_update) && !HMI_flag.heat_flag)
+    {
+      next_remain_time_update = ms + DWIN_REMAIN_TIME_UPDATE_INTERVAL;
+      _remain_time = estimate_remaining_time(elapsed).value;
+      Draw_Print_ProgressRemain();
+    }
   }
   else if (dwin_abort_flag && !HMI_flag.home_flag) 
   {

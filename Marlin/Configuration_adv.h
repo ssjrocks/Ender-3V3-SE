@@ -947,7 +947,8 @@
       #define SHAPING_ZETA_Y  0.15f    // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
     #endif
     
-    // #define SHAPING_MIN_FREQ  20        // By default the minimum of the shaping frequencies. Override to affect SRAM usage.
+    #define SHAPING_MIN_FREQ  20        // By default the minimum of the shaping frequencies. Override to affect SRAM usage.
+                                        // 20 Hz: lowest value the screen's Input Shaping menu accepts (~5 KB more RAM than the 40 Hz default)
     // #define SHAPING_MAX_STEPRATE 10000  // By default the maximum total step rate of the shaped axes. Override to affect SRAM usage.
     #define SHAPING_MENU          // Add a menu to the LCD to set shaping parameters.
   #endif
@@ -4113,7 +4114,7 @@
 //
 // M43 - display pin status, toggle pins, watch pins, watch endstops & toggle LED, test servo probe
 //
-#define PINS_DEBUGGING
+//#define PINS_DEBUGGING
 
 // Enable Marlin dev mode which adds some special commands
 //#define MARLIN_DEV_MODE
